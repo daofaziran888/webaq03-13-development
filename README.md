@@ -61,6 +61,35 @@ npm run build
 | 样品追溯 | `trace` | 样品追溯 | 样品编号、流转节点、当前状态 |
 | 分析交接 | `handover` | 分析交接 | 交班人员、接班人员、待检样品 |
 
+## 记录归档 · 批量接收
+
+「记录归档」模块在通用工作台之外提供完整的批量接收链路（入口：归档页页头
+`批量接收` 按钮，或路由 `/archive/batches`）：
+
+- **新增批量接收**：从已签发报告（`report` 模块中状态为「已确认」的行）中一次勾选
+  若干份；同一报告编号的不同版本（如 `REP-1 v1` 与更正件 `REP-1 v2`）各自成为独立
+  选项与批次条目，选择清单逐条显示「当次可领取范围」（可领取 / 仍由其他批次待收 /
+  已由其他班次接收 / 材料暂缺）。也支持直接从归档簿在办材料（`archive` 行）建批。
+- **接收批次与恢复**：批次保存名称（默认按 批次甲、批次乙…）、责任班次/经办人、
+  条目与时间戳，持久化在 `lab-analysis-desk:archive-receive`。中断后从批次中心
+  「恢复批次」重开原批次：已签收条目凭回执与实际版本查档，未办条目点「重新进入」
+  到办理页，页首即为 `提交确认`，可真正流转归档状态。
+- **版本与关系**：同编号更正件按独立版本受理并单独出回执；办理页与批次清单说明它与
+  原归档（旧版本档案行）的「原归档—更正件」关系，不会合并或重复建档。
+- **责任边界（CAS）**：归档回执是同一实际版本的唯一受理凭据。两个班次/批次先后或
+  跨页面提交同一份更正件时，先完成者取得回执并归属其批次/班次；后来者得到
+  `已由另一班接收` 的明确拦截，页面给出回执编号、责任批次与负责班次并可跳转。
+  选择阶段的「他批同件待收」只作提示，不锁定选择。
+- **材料不齐保护**：条目对应的报告版本在切换中失效（被撤回/删除）时，原批次中始终
+  显示「尚待办理（材料不齐）」，提交被阻止且不产生回执。
+- **回执对账与签发侧核对**：打开批次或报告页时会对「已真正归档（archive 行
+  已确认）但无回执」的版本补登/归属回执（`reconcile`，幂等）。`/report` 页的
+  「归档回执核对」面板可按版本核对每份回执是否有效、由哪个批次/班次签收。
+- 归档表行的 `提交确认` 若关联批次条目，会联动签收并补回执；`?focus=<archiveId>`
+  会把长簿中深位行的提交确认锚定到页首附近并高亮。
+- 自动化探测钩子：`window.__ARCHIVE_RECEIVE__` 暴露
+  `getState / createBatch / submitItem / reconcile / reset / encodeKey`。
+
 ## 约定
 
 - 所有模块共享 `frontend/src/views/WorkbenchView.vue|tsx`，读写统一走
@@ -69,4 +98,9 @@ npm run build
   `frontend/src/data/seed.ts`。
 - 状态流转由 `local-service.ts` 统一落盘，模块级字段校验和动作规则在
   `frontend/src/domain/<模块>.ts`，共享页面不写业务判断。
-- 想回到初始数据：清掉浏览器里 `lab-analysis-desk:entries` 这一项，或调用 `resetModule(模块)`。
+- 批量接收领域规则在 `frontend/src/domain/archive-receive.ts`，持久化与 CAS 动作在
+  `frontend/src/data/archive-receive-store.ts`，界面在
+  `frontend/src/views/Archive*View.vue` 与 `frontend/src/components/archive/`。
+- 想回到初始数据：清掉浏览器里 `lab-analysis-desk:entries` 这一项，或调用 `resetModule(模块)`；
+  批量批次/回执状态键为 `lab-analysis-desk:archive-receive`（可用
+  `window.__ARCHIVE_RECEIVE__.reset()` 清空）。

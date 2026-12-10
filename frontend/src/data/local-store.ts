@@ -29,6 +29,14 @@ function readStorage(): Record<string, EntryRow[]> {
 
 let cache: Record<string, EntryRow[]> | null = null
 
+// 多标签页 / 多页面（如早班、晚班两个页面）共用同一 localStorage：
+// 其它页面写入后，本页缓存作废，下次读取重新落盘解析，避免拿陈旧数据覆盖。
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY) cache = null
+  })
+}
+
 export function allRows(): Record<string, EntryRow[]> {
   if (cache === null) {
     cache = readStorage()

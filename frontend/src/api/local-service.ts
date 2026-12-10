@@ -2,6 +2,7 @@ import { MODULE_BY_KEY } from '@/data/modules'
 import { allRows, listRows, resetRows, saveRows } from '@/data/local-store'
 import type { ActionResult, EntryRow, ModuleMeta, OverviewResult, PageResult } from '@/data/types'
 import { domainFor } from '@/domain'
+import { findDuplicateArchiveRegistration, syncArchiveSubmit } from '@/data/archive-receive-store'
 
 // 会写进数据的「往回走」动作：命中就把这条记录标成异常态，看板上能一眼看出来。
 const NEGATIVE_ACTIONS = ['撤回', '撤销', '作废', '拒绝', '驳回', '停用', '忽略', '下线', '回滚']
@@ -34,6 +35,13 @@ export function createEntry(key: string, values: Record<string, string>): Action
   const missing = domainFor(key).validate(values)
   if (missing.length) {
     return { ok: false, message: `缺少必填字段：${missing.join('、')}` }
+  }
+  // 归档模块：同一份报告编号 + 实际版本重复登记时去重，给出责任批次边界
+  if (key === 'archive') {
+    const duplicateMessage = findDuplicateArchiveRegistration(values)
+    if (duplicateMessage) {
+      return { ok: false, message: duplicateMessage }
+    }
   }
   const rows = listRows(key)
   const id = Math.max(0, ...rows.map((row) => Number(row.id) || 0)) + 1
@@ -76,6 +84,14 @@ export function runAction(key: string, id: number, action: string): ActionResult
   const next = [...rows]
   next[index] = updated
   saveRows(key, next)
+  // 归档簿上的「提交确认」若对应接收批次条目，联动签收 / 出回执（失败不影响主动作）
+  if (key === 'archive' && action === '提交确认') {
+    try {
+      syncArchiveSubmit(Number(id))
+    } catch {
+      // 批次联动为旁路增强，任何异常都不应回滚归档动作本身
+    }
+  }
   return { ok: true, message: `${meta.entity}已${action}，当前状态「${target}」` }
 }
 

@@ -6,6 +6,14 @@
         <p class="page-desc">{{ meta.desc }}</p>
       </div>
       <div class="page-actions">
+        <RouterLink
+          v-if="meta.key === 'archive'"
+          class="btn batch-entry-btn"
+          to="/archive/batches"
+          data-testid="batch-receive-entry"
+        >
+          批量接收
+        </RouterLink>
         <button class="btn primary" data-testid="open-create" type="button" @click="openCreate">
           登记{{ meta.entity }}
         </button>
@@ -46,7 +54,13 @@
         </tr>
       </thead>
       <tbody>
-        <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
+        <tr
+          v-for="row in rows"
+          :key="String(row.id)"
+          :data-testid="`row-${row.id}`"
+          :data-status="String(row.status)"
+          :class="{ 'row-focus': focusedRowId === Number(row.id) }"
+        >
           <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
           <td>{{ row.status }}</td>
           <td class="row-actions">
@@ -69,6 +83,12 @@
         </tr>
       </tbody>
     </table></div>
+
+    <!-- 记录归档：接收批次速览（位于长表之后，不改变簿册坐标） -->
+    <ArchiveBatchStrip v-if="meta.key === 'archive'" />
+
+    <!-- 检测报告签发页：核对每个版本真正到达归档侧的回执 -->
+    <ReportReceiptsPanel v-if="meta.key === 'report'" />
 
     <div v-if="showCreate" class="modal-backdrop" data-testid="create-modal">
       <form class="modal" @submit.prevent="submitCreate">
@@ -173,7 +193,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 
 import {
   createEntry,
@@ -190,8 +211,11 @@ import {
   getCrossFlowActions,
   runAllChecks,
 } from '@/domain/cross-module'
+import ReportReceiptsPanel from '@/components/archive/ReportReceiptsPanel.vue'
+import ArchiveBatchStrip from '@/components/archive/ArchiveBatchStrip.vue'
 
 const props = defineProps<{ moduleKey: string }>()
+const route = useRoute()
 const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
@@ -201,6 +225,8 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+/** 从接收批次「凭实际版本查档」跳入时，需要锚定并高亮的档案行 */
+const focusedRowId = ref<number | null>(null)
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -297,10 +323,38 @@ async function reload() {
     if (current !== requestNumber) return
     rows.value = payload.items
     total.value = payload.total
+    await applyFocus()
   } catch (error) {
     if (current === requestNumber) errorMessage.value = error instanceof Error ? error.message : '业务列表读取失败'
   }
 }
+
+/** 从接收批次「重新进入 / 凭版本查档」跳入：把深藏在长簿里的末笔提交确认锚到页首附近 */
+async function applyFocus() {
+  if (meta.key !== 'archive') return
+  const raw = route.query.focus
+  const focusValue = Array.isArray(raw) ? raw[0] : raw
+  const id = Number(focusValue)
+  if (!Number.isFinite(id) || id <= 0) {
+    focusedRowId.value = null
+    return
+  }
+  focusedRowId.value = id
+  await nextTick()
+  const button = document.querySelector<HTMLElement>(`[data-testid="action-${id}-提交确认"]`)
+  if (!button) return
+  button.scrollIntoView({ block: 'start', inline: 'nearest' })
+  // 预留页首留白：控件顶边约在视口顶下方 120px，满足「离页首不超过 1080px」
+  window.scrollBy(0, -120)
+  button.focus({ preventScroll: true })
+}
+
+watch(
+  () => route.query.focus,
+  () => {
+    void applyFocus()
+  },
+)
 
 onMounted(reload)
 </script>
